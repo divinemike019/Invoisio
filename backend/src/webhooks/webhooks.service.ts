@@ -268,6 +268,143 @@ export class WebhooksService {
     }
   }
 
+  /**
+   * Send a synthetic test webhook to the merchant's configured webhook URL.
+   *
+   * Delivers a fake `invoice.paid` event immediately (no queue) so the merchant
+   * can verify their endpoint is reachable and their signature validation works.
+   * Returns a summary of the HTTP response or the failure reason.
+   */
+  async sendTestWebhook(userId: string, merchantId: string): Promise<{
+    success: boolean;
+    statusCode: number | null;
+    message: string;
+    signatureHeader: string;
+  }> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, merchantId },
+      select: { webhookUrl: true, webhookSecret: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException("User not found.");
+    }
+
+    if (!user.webhookUrl) {
+      throw new BadRequestException(
+        "No webhook URL is configured. Add one in Notifications settings before sending a test.",
+      );
+    }
+
+    const payload = {
+      event: "invoice.paid",
+      test: true,
+      invoiceId: "test-00000000-0000-0000-0000-000000000000",
+      status: "paid",
+      txHash: null,
+      timestamp: new Date().toISOString(),
+    };
+
+    const payloadStr = JSON.stringify(payload);
+    let signature = "";
+    if (user.webhookSecret) {
+      signature = crypto
+        .createHmac("sha256", user.webhookSecret)
+        .update(payloadStr)
+        .digest("hex");
+    }
+
+    try {
+      const response = await axios.post(user.webhookUrl, payload, {
+        headers: {
+          "Content-Type": "application/json",
+          "x-invoisio-signature": signature,
+          "x-idempotency-key": `test-${userId}-${Date.now()}`,
+        },
+        timeout: 10000,
+      });
+
+      return {
+        success: true,
+        statusCode: response.status,
+        message: `Test webhook delivered successfully (HTTP ${response.status}).`,
+        signatureHeader: signature ? `sha256=${signature.slice(0, 8)}...` : "(no secret set)",
+      };
+    } catch (error: any) {
+      const details = this.toFailureDetails(error);
+      return {
+        success: false,
+        statusCode: details.httpStatus,
+        message: details.message,
+        signatureHeader: signature ? `sha256=${signature.slice(0, 8)}...` : "(no secret set)",
+      };
+    }
+  }
+
+  /**
+   * Return the most recent webhook deliveries for the current merchant's user.
+   * Useful for a delivery-health dashboard.
+   */
+  async listRecentDeliveries(
+    userId: string,
+    merchantId: string,
+    limit = 20,
+  ): Promise<{
+    deliveries: Array<{
+      id: string;
+      invoiceId: string;
+      url: string;
+      status: string;
+      attempts: number;
+      lastAttemptAt: Date | null;
+      nextAttemptAt: Date | null;
+      createdAt: Date;
+    }>;
+    summary: { total: number; succeeded: number; pending: number; failed: number };
+  }> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, merchantId },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException("User not found.");
+    }
+
+    const take = Math.min(Math.max(limit, 1), 100);
+
+    const [deliveries, succeeded, pending, failed] = await Promise.all([
+      this.prisma.webhookDelivery.findMany({
+        where: { userId },
+        take,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          invoiceId: true,
+          url: true,
+          status: true,
+          attempts: true,
+          lastAttemptAt: true,
+          nextAttemptAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.webhookDelivery.count({ where: { userId, status: "success" } }),
+      this.prisma.webhookDelivery.count({ where: { userId, status: "pending" } }),
+      this.prisma.webhookDelivery.count({ where: { userId, status: "failed" } }),
+    ]);
+
+    return {
+      deliveries,
+      summary: {
+        total: succeeded + pending + failed,
+        succeeded,
+        pending,
+        failed,
+      },
+    };
+  }
+
   async listDeadLetters(query: DeadLetterListQuery = {}) {
     const take = this.normalizeDeadLetterLimit(query.limit);
 
