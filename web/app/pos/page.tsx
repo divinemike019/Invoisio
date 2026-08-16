@@ -10,6 +10,8 @@ import { RequireAuth } from "@/components/require-auth";
 import { MerchantService } from "@/lib/merchant-service";
 import { checklistQueryKey } from "@/hooks/use-merchant-checklist";
 import { CustomerService, Customer } from "@/lib/customer-service";
+import { CustomerQuickCreateModal } from "@/components/CustomerQuickCreateModal";
+import { CustomerInlineEdit } from "@/components/CustomerInlineEdit";
 
 // Stellar mainnet USDC issuer — override via NEXT_PUBLIC_USDC_ISSUER for testnet
 const USDC_ISSUER =
@@ -38,6 +40,9 @@ function CustomerSearch({
   const [results, setResults] = useState<Customer[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [selected, setSelected] = useState<Customer | null>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showInlineEdit, setShowInlineEdit] = useState(false);
+  const [modalInitialName, setModalInitialName] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -57,7 +62,7 @@ function CustomerSearch({
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
-      if (!query.trim()) {
+      if (!query.trim() || selected) {
         setResults([]);
         return;
       }
@@ -72,88 +77,183 @@ function CustomerSearch({
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query]);
+  }, [query, selected]);
 
   const selectCustomer = (c: Customer) => {
     setSelected(c);
     setQuery(`${c.name}${c.email ? ` (${c.email})` : ""}`);
     setIsOpen(false);
+    setShowInlineEdit(false);
     onCustomerSelect(c);
   };
 
+  const clearSelection = () => {
+    setSelected(null);
+    setQuery("");
+    setResults([]);
+    setIsOpen(false);
+    setShowInlineEdit(false);
+    onCustomerSelect(null);
+  };
+
+  const handleCustomerReady = (customer: Customer) => {
+    setShowCreateModal(false);
+    selectCustomer(customer);
+  };
+
+  const handleInlineEditSaved = (updated: Customer) => {
+    setSelected(updated);
+    setQuery(`${updated.name}${updated.email ? ` (${updated.email})` : ""}`);
+    setShowInlineEdit(false);
+    onCustomerSelect(updated);
+  };
+
   return (
-    <div ref={containerRef} className="relative">
-      <label
-        htmlFor="pos-customer-search"
-        className="block text-sm font-medium text-gray-700"
-      >
-        Saved Client{" "}
-        <span className="font-normal text-gray-400">(optional)</span>
-      </label>
-      <div className="mt-1 relative">
-        <input
-          id="pos-customer-search"
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (selected) {
-              setSelected(null);
-              onCustomerSelect(null);
-            }
-          }}
-          placeholder="Search saved clients..."
-          className="block w-full rounded-md border-0 py-2 px-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-blue-600"
-          autoComplete="off"
-        />
-        {selected && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelected(null);
-              setQuery("");
-              onCustomerSelect(null);
-            }}
-            className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600"
-          >
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
+    <>
+      <div ref={containerRef} className="relative">
+        <label
+          htmlFor="pos-customer-search"
+          className="block text-sm font-medium text-gray-700"
+        >
+          Saved Client{" "}
+          <span className="font-normal text-gray-400">(optional)</span>
+        </label>
+        <div className="mt-1 flex gap-2">
+          <div className="relative flex-1">
+            <input
+              id="pos-customer-search"
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (selected) {
+                  setSelected(null);
+                  setShowInlineEdit(false);
+                  onCustomerSelect(null);
+                }
+              }}
+              placeholder="Search saved clients..."
+              className="block w-full rounded-md border-0 py-2 px-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-blue-600"
+              autoComplete="off"
+            />
+            {selected && (
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600"
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            )}
+          </div>
+          {/* Quick-create button */}
+          {!selected && (
+            <button
+              type="button"
+              onClick={() => {
+                setModalInitialName(query.trim());
+                setShowCreateModal(true);
+                setIsOpen(false);
+              }}
+              title="Create new customer"
+              className="flex items-center gap-1 rounded-md border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 transition-colors whitespace-nowrap"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
+              <svg
+                className="h-4 w-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              New
+            </button>
+          )}
+        </div>
+
+        {/* Search dropdown */}
+        {isOpen && results.length > 0 && (
+          <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white shadow-lg ring-1 ring-black/5">
+            {results.map((c) => (
+              <li
+                key={c.id}
+                onClick={() => selectCustomer(c)}
+                className="cursor-pointer px-4 py-2.5 text-sm text-gray-900 hover:bg-blue-50 transition-colors"
+              >
+                <div className="font-medium">{c.name}</div>
+                {c.email && (
+                  <div className="text-xs text-gray-500">{c.email}</div>
+                )}
+              </li>
+            ))}
+            <li
+              onClick={() => {
+                setIsOpen(false);
+                setModalInitialName(query.trim());
+                setShowCreateModal(true);
+              }}
+              className="cursor-pointer border-t border-gray-100 px-4 py-2.5 text-sm font-medium text-blue-600 hover:bg-blue-50 transition-colors"
+            >
+              + Create &quot;{query}&quot;
+            </li>
+          </ul>
+        )}
+
+        {/* Selected customer badge with edit affordance */}
+        {selected && (
+          <div className="mt-1.5 flex items-center justify-between rounded-md bg-blue-50 px-3 py-2 text-sm">
+            <span className="text-xs font-medium text-blue-700 truncate">
+              {selected.name}
+              {selected.email && (
+                <span className="ml-1 text-blue-500">({selected.email})</span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowInlineEdit((v) => !v)}
+              className="ml-2 shrink-0 rounded px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 transition-colors"
+            >
+              {showInlineEdit ? "Cancel" : "Edit"}
+            </button>
+          </div>
+        )}
+
+        {/* Inline edit panel */}
+        {selected && showInlineEdit && (
+          <CustomerInlineEdit
+            customer={selected}
+            onSaved={handleInlineEditSaved}
+            onCancel={() => setShowInlineEdit(false)}
+          />
         )}
       </div>
-      {isOpen && results.length > 0 && (
-        <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white shadow-lg ring-1 ring-black/5">
-          {results.map((c) => (
-            <li
-              key={c.id}
-              onClick={() => selectCustomer(c)}
-              className="cursor-pointer px-4 py-2.5 text-sm text-gray-900 hover:bg-blue-50 transition-colors"
-            >
-              <div className="font-medium">{c.name}</div>
-              {c.email && (
-                <div className="text-xs text-gray-500">{c.email}</div>
-              )}
-            </li>
-          ))}
-        </ul>
+
+      {/* Quick-create modal */}
+      {showCreateModal && (
+        <CustomerQuickCreateModal
+          initialName={modalInitialName}
+          onCustomerReady={handleCustomerReady}
+          onClose={() => setShowCreateModal(false)}
+        />
       )}
-      {selected && (
-        <p className="mt-1 text-xs text-blue-600 font-medium">
-          Selected: {selected.name}
-        </p>
-      )}
-    </div>
+    </>
   );
 }
 
