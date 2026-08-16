@@ -8,6 +8,7 @@ import {
   type MerchantProfile,
 } from '@/lib/merchant-service';
 import { UserService } from '@/lib/user-service';
+import { WebhookSection } from '@/components/WebhookSection';
 
 const STELLAR_KEY_RE = /^G[A-Z2-7]{55}$/;
 const ASSETS = ['USDC', 'EURC', 'XLM', 'USD'] as const;
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'payout', label: 'Payout wallet' },
   { id: 'asset', label: 'Preferred asset' },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'webhooks', label: 'Webhooks' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -488,6 +490,9 @@ function SettingsContent() {
         )}
         {activeTab === 'notifications' && (
           <NotificationsSection profile={profile} onSaved={setProfile} />
+        )}
+        {activeTab === 'webhooks' && (
+          <WebhookSection />
         )}
       </div>
     </div>

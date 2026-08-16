@@ -4,6 +4,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Query,
   UseGuards,
 } from "@nestjs/common";
 import { Auth, CurrentUser } from "../auth/guard/auth.guard";
@@ -53,6 +54,49 @@ export class WebhooksController {
   ): Promise<WebhookSecretRotationResult> {
     return this.prisma.runWithMerchantScope(user.merchantId, () =>
       this.webhooksService.rotateWebhookSecret(user.id, user.merchantId),
+    );
+  }
+
+  /**
+   * Fire a synthetic test webhook to the merchant's configured URL.
+   *
+   * Delivers a fake `invoice.paid` event immediately (bypasses the queue) so
+   * the merchant can verify their endpoint is reachable and that their HMAC
+   * signature validation works end-to-end.
+   */
+  @Auth()
+  @Post("test")
+  @HttpCode(HttpStatus.OK)
+  async sendTestWebhook(@CurrentUser() user: User): Promise<{
+    success: boolean;
+    statusCode: number | null;
+    message: string;
+    signatureHeader: string;
+  }> {
+    return this.prisma.runWithMerchantScope(user.merchantId, () =>
+      this.webhooksService.sendTestWebhook(user.id, user.merchantId),
+    );
+  }
+
+  /**
+   * Return recent webhook delivery attempts for the current user.
+   *
+   * Useful for a self-service delivery-health dashboard. The `limit` query
+   * param is capped at 100.
+   */
+  @Auth()
+  @Get("deliveries")
+  async listDeliveries(
+    @CurrentUser() user: User,
+    @Query("limit") limit?: string,
+  ) {
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    return this.prisma.runWithMerchantScope(user.merchantId, () =>
+      this.webhooksService.listRecentDeliveries(
+        user.id,
+        user.merchantId,
+        parsedLimit,
+      ),
     );
   }
 }
